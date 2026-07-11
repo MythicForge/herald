@@ -8,7 +8,7 @@ import { MoodIcon, ICON_GROUPS } from '../icons.jsx';
 // Curated per docs/mood-wheel-visual-design.md — kept off the heat ramp (--e0…--e3,
 // volume/loudness only) and off --quench (#5FB6CE, reserved for "cool" State Links).
 const MOOD_COLOURS = [
-  ['Ember red', '#E5484D'], ['Rust umber', '#B5651D'], ['Old gold', '#D9A441'],
+  ['Ember red', '#E5484D'], ['Storm slate', '#5C7086'], ['Old gold', '#D9A441'],
   ['Verdigris', '#4FAE8A'], ['Royal indigo', '#5B5EA6'], ['Violet smoke', '#8E4EC6'],
   ['Blood plum', '#7A2048'], ['Bone white', '#D8CBB0'],
 ];

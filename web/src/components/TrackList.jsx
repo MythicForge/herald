@@ -3,14 +3,21 @@
 // mood once a category has more than the implicit General.
 const fmt = (s) => (s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 
+// Split a leading series/track number ("17 The Great Rift") so the prefix can be dimmed
+// and the core title emphasised. No leading number → the whole name is the core.
+function splitName(name) {
+  const m = /^(\d+[\s.\-–—)]*)(.+)$/.exec(name);
+  return m ? { pfx: m[1], core: m[2] } : { pfx: '', core: name };
+}
+
 export default function TrackList({ category, tracks, activeFile, onSelect, moods = [], expanded, onToggleExpanded }) {
   const grouped = moods.length >= 2;
   const groups = grouped ? groupByMood(tracks, moods) : [{ label: null, tracks }];
 
   return (
     <div className="tracklist">
-      <button className="tl-head" onClick={onToggleExpanded} aria-expanded={expanded}>
-        <span className="path">{expanded ? '▾' : '▸'} tracks</span>
+      <button className="tl-head" onClick={onToggleExpanded} aria-expanded={expanded} aria-label="Toggle track list">
+        <span className="path" aria-hidden="true">{expanded ? '▾' : '▸'}</span>
         <span className="count">{tracks.length} {tracks.length === 1 ? 'track' : 'tracks'}</span>
       </button>
       {expanded && (
@@ -26,7 +33,11 @@ export default function TrackList({ category, tracks, activeFile, onSelect, mood
                   onClick={() => onSelect(t.file)}
                 >
                   <span className="dot" />
-                  <span className="nm">{t.name}</span>
+                  <span className="nm">
+                    {(() => { const { pfx, core } = splitName(t.name); return (<>
+                      {pfx && <span className="pfx">{pfx}</span>}<span className="core">{core}</span>
+                    </>); })()}
+                  </span>
                   <span className="dur">{fmt(t.durationSec)}</span>
                 </button>
               ))}
