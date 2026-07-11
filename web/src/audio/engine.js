@@ -9,9 +9,14 @@ const AC = window.AudioContext || window.webkitAudioContext;
 
 const DEFAULT_FADE = 1.2; // seconds, overridable per category via Category.fadeSec
 
+const TRANSITION_FADE = 1.6; // seconds, master play/pause fade
+
 let ctx = null;
 let master = null;
 let armed = false;
+let masterVol = 1;             // the GM's set master level (0..1)
+let transportPlaying = true;   // master transport — false = globally faded to silence
+let transportFadeUntil = 0;    // ctx.time when the current transport fade finishes
 const cats = new Map();      // catId → { decks:[{el,gain},{el,gain}], active, catGain, analyser, fadeGen }
 const echoCache = new Map(); // url → AudioBuffer
 
@@ -34,7 +39,34 @@ export async function arm() {
   return armed;
 }
 
-export function setMaster(vol) { ensure(); master.gain.value = clamp(vol); }
+// Master level lives here; when the transport is playing it drives master.gain directly.
+// While a transport fade is in flight we leave the ramp alone (don't snap it).
+export function setMaster(vol) {
+  ensure();
+  masterVol = clamp(vol);
+  if (transportPlaying && ctx.currentTime >= transportFadeUntil) master.gain.value = masterVol;
+}
+
+export function isTransportPlaying() { return transportPlaying; }
+
+// Master play/pause: fade master.gain between the set level (play) and 0 (pause) over
+// fadeSec. Purely a master-bus fade — per-category decks keep their own state, so the
+// store rule (components → dispatch → reducer) is untouched. fadeSec:0 = instant (mount).
+export function setTransport(playing, fadeSec = TRANSITION_FADE) {
+  ensure();
+  transportPlaying = playing;
+  const now = ctx.currentTime;
+  const target = playing ? masterVol : 0;
+  master.gain.cancelScheduledValues(now);
+  master.gain.setValueAtTime(master.gain.value, now);
+  if (fadeSec > 0) {
+    master.gain.linearRampToValueAtTime(target, now + fadeSec);
+    transportFadeUntil = now + fadeSec;
+  } else {
+    master.gain.setValueAtTime(target, now);
+    transportFadeUntil = 0;
+  }
+}
 
 function makeDeck() {
   const el = new Audio();
@@ -47,6 +79,27 @@ function makeDeck() {
   return { el, gain };
 }
 
+// Watches the active deck for "near the end" so a mood's shuffle can advance to the
+// next track through the same crossfade the engine already does for manual switches —
+// back-to-back tracks overlap instead of gapping. `loop:true` (manual mode) skips this
+// entirely; the <audio> element's native loop handles it. `advancing` guards against
+// firing twice for one track (timeupdate fires often; ended is a fallback in case a
+// throttled background tab skips straight past the near-end window).
+function attachAdvanceWatcher(id, node, deck) {
+  const maybeAdvance = () => {
+    if (node.loop || node.advancing) return;
+    if (node.decks[node.active] !== deck) return;
+    const { el } = deck;
+    if (!el.duration || !isFinite(el.duration)) return;
+    if (el.duration - el.currentTime <= (node.fadeSec ?? DEFAULT_FADE)) {
+      node.advancing = true;
+      node.advanceCb?.(id);
+    }
+  };
+  deck.el.addEventListener('timeupdate', maybeAdvance);
+  deck.el.addEventListener('ended', maybeAdvance);
+}
+
 function getCat(id) {
   ensure();
   if (cats.has(id)) return cats.get(id);
@@ -57,18 +110,25 @@ function getCat(id) {
   catGain.connect(analyser);
   const decks = [makeDeck(), makeDeck()];
   for (const d of decks) d.gain.connect(catGain);
-  const node = { decks, active: 0, catGain, analyser, fadeGen: 0 };
+  const node = { decks, active: 0, catGain, analyser, fadeGen: 0, loop: true, fadeSec: DEFAULT_FADE, advancing: false, advanceCb: null };
+  for (const d of decks) attachAdvanceWatcher(id, node, d);
   cats.set(id, node);
   return node;
 }
 
 export function getAnalyser(id) { return cats.get(id)?.analyser ?? null; }
 
+// Registered once per category (by App); called when the active deck nears the end of
+// a track while a mood is shuffling (loop:false). Caller decides what plays next.
+export function onAdvance(id, cb) { getCat(id).advanceCb = cb; }
+
 // Reconcile one loop category to the desired state (idempotent — safe every render).
 // Track changes crossfade between two decks; same-url calls just adjust vol/play/pause.
 export function syncCategory(id, url, loop, vol, playing, fadeSec = DEFAULT_FADE) {
   const c = getCat(id);
   c.catGain.gain.value = clamp(vol); // level always lives on catGain — deck gains only carry the fade
+  c.loop = !!loop;
+  c.fadeSec = fadeSec;
 
   const activeDeck = c.decks[c.active];
   const sameUrl = !url || activeDeck.el.dataset.url === url;
@@ -89,6 +149,7 @@ export function syncCategory(id, url, loop, vol, playing, fadeSec = DEFAULT_FADE
   idleDeck.el.dataset.url = url;
   idleDeck.el.loop = !!loop;
   c.active = idleIdx;
+  c.advancing = false;
 
   const now = ctx.currentTime;
   if (!playing) {
