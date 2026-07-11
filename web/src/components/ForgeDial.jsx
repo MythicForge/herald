@@ -8,8 +8,8 @@ import { MoodIcon } from '../icons.jsx';
 const SWEEP = 300;             // degrees of travel
 const START = 210;             // 0% position, degrees clockwise from 12 o'clock
 const GAP = 360 - SWEEP;
-const MOOD_RADIUS = 52;        // px from dial centre — inside the volume ring
 const MAX_CHIPS = 8;           // 8+ moods: cap chips, overflow opens the track list
+// mood-icon orbit radius is driven by the CSS var --mood-r so the ring scales responsively
 
 export default function ForgeDial({ category, cat, tracks, onToggle, onVol, onSelect, onSetMood }) {
   const ringRef = useRef(null);
@@ -78,20 +78,20 @@ export default function ForgeDial({ category, cat, tracks, onToggle, onVol, onSe
                   <button
                     key={m.id}
                     className={`moodchip${isActive ? ' active' : ''}`}
-                    style={{ '--chip': m.colour, transform: `rotate(${angle}deg) translateY(-${MOOD_RADIUS}px) rotate(${-angle}deg)` }}
+                    style={{ '--chip': m.colour, transform: `rotate(${angle}deg) translateY(calc(var(--mood-r) * -1)) rotate(${-angle}deg)` }}
                     onClick={() => onSetMood(m.id)}
                     title={m.label}
                     aria-label={`${isActive ? 'Reroll' : 'Play'} ${m.label} mood`}
                     aria-pressed={isActive}
                   >
-                    <MoodIcon name={m.icon} size={15} strokeWidth={2} />
+                    <MoodIcon name={m.icon} size={22} strokeWidth={2} />
                   </button>
                 );
               })}
               {overflowMoods.length > 0 && (
                 <button
                   className="moodchip overflow"
-                  style={{ transform: `rotate(${START + ((visibleMoods.length + 0.5) * SWEEP) / (visibleMoods.length + 1)}deg) translateY(-${MOOD_RADIUS}px)` }}
+                  style={{ transform: `rotate(${START + ((visibleMoods.length + 0.5) * SWEEP) / (visibleMoods.length + 1)}deg) translateY(calc(var(--mood-r) * -1))` }}
                   onClick={() => setExpanded(true)}
                   title={`${overflowMoods.length} more moods — open the track list`}
                   aria-label="More moods"
