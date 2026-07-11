@@ -1,19 +1,34 @@
 // A continuous-layer forge dial: molten volume ring, play/pause core, spectrum,
-// and its folder's track list. Volume = heat.
-import { useRef } from 'react';
+// mood wheel, and its folder's track list. Volume = heat.
+import { useRef, useState } from 'react';
 import Spectrum from './Spectrum.jsx';
 import TrackList from './TrackList.jsx';
+import { MoodIcon } from '../icons.jsx';
 
 const SWEEP = 300;             // degrees of travel
 const START = 210;             // 0% position, degrees clockwise from 12 o'clock
 const GAP = 360 - SWEEP;
+const MOOD_RADIUS = 52;        // px from dial centre — inside the volume ring
+const MAX_CHIPS = 8;           // 8+ moods: cap chips, overflow opens the track list
 
-export default function ForgeDial({ category, cat, tracks, ducked, onToggle, onVol, onSelect }) {
+export default function ForgeDial({ category, cat, tracks, onToggle, onVol, onSelect, onSetMood }) {
   const ringRef = useRef(null);
+  const [expanded, setExpanded] = useState(false);
   const pct = Math.round(cat.vol * 100);
   const active = tracks.find((t) => t.file === cat.track);
   const idx = tracks.findIndex((t) => t.file === cat.track);
-  const stateWord = cat.playing ? (ducked ? 'Ducked' : 'Playing') : 'Idle';
+  const stateWord = cat.playing ? 'Playing' : 'Idle';
+
+  // Root-level files form an implicit "General" mood, same rank as any subfolder —
+  // it only shows up once it actually has tracks of its own.
+  const hasGeneralTracks = tracks.some((t) => (t.mood || 'general') === 'general');
+  const moods = hasGeneralTracks
+    ? [...(category.moods || []), { id: 'general', label: 'General', icon: 'disc-3', colour: category.colour }]
+    : (category.moods || []);
+  const hasMoods = moods.length >= 2; // one mood alone is nothing to pick between
+  const visibleMoods = hasMoods ? moods.slice(0, MAX_CHIPS) : [];
+  const overflowMoods = hasMoods ? moods.slice(MAX_CHIPS) : [];
+  const activeMood = moods.find((m) => m.id === cat.mood);
 
   const setFromPointer = (e) => {
     const r = ringRef.current.getBoundingClientRect();
@@ -39,9 +54,12 @@ export default function ForgeDial({ category, cat, tracks, ducked, onToggle, onV
     onSelect(tracks[next].file);
   };
 
-  const cls = `board ${cat.playing ? (ducked ? 'ducked playing' : 'playing') : 'idle'}`;
+  const cls = `board ${cat.playing ? 'playing' : 'idle'}${hasMoods ? ' has-moods' : ''}${activeMood ? ' mood-active' : ''}`;
+  const style = { '--pct': pct, '--h': category.colour, '--sweep': SWEEP, '--start': START };
+  if (activeMood) style['--mood-glow'] = activeMood.colour;
+
   return (
-    <div className={cls} style={{ '--pct': pct, '--h': category.colour, '--sweep': SWEEP, '--start': START }}>
+    <div className={cls} style={style}>
       <div className="board-row">
         <div className="knobwrap">
           <div
@@ -50,23 +68,56 @@ export default function ForgeDial({ category, cat, tracks, ducked, onToggle, onV
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onKeyDown={key}
           />
           <div className="marker" />
+
+          {hasMoods && (
+            <div className="moodring">
+              {visibleMoods.map((m, i) => {
+                const angle = START + ((i + 0.5) * SWEEP) / (visibleMoods.length + (overflowMoods.length ? 1 : 0));
+                const isActive = m.id === cat.mood;
+                return (
+                  <button
+                    key={m.id}
+                    className={`moodchip${isActive ? ' active' : ''}`}
+                    style={{ '--chip': m.colour, transform: `rotate(${angle}deg) translateY(-${MOOD_RADIUS}px) rotate(${-angle}deg)` }}
+                    onClick={() => onSetMood(m.id)}
+                    title={m.label}
+                    aria-label={`${isActive ? 'Reroll' : 'Play'} ${m.label} mood`}
+                    aria-pressed={isActive}
+                  >
+                    <MoodIcon name={m.icon} size={15} strokeWidth={2} />
+                  </button>
+                );
+              })}
+              {overflowMoods.length > 0 && (
+                <button
+                  className="moodchip overflow"
+                  style={{ transform: `rotate(${START + ((visibleMoods.length + 0.5) * SWEEP) / (visibleMoods.length + 1)}deg) translateY(-${MOOD_RADIUS}px)` }}
+                  onClick={() => setExpanded(true)}
+                  title={`${overflowMoods.length} more moods — open the track list`}
+                  aria-label="More moods"
+                >
+                  …
+                </button>
+              )}
+            </div>
+          )}
+
           <button className="core" onClick={onToggle} aria-label={`${cat.playing ? 'Pause' : 'Play'} ${category.label}`}>
-            <span className="state">{stateWord} · {pct}%</span>
+            {!hasMoods && <span className="state">{stateWord} · {pct}%</span>}
             <span className="glyph">{cat.playing ? <Pause /> : <Play />}</span>
-            <Spectrum catId={category.id} playing={cat.playing} />
+            {!hasMoods && <Spectrum catId={category.id} playing={cat.playing} />}
           </button>
         </div>
 
         <div className="dmeta">
-          <p className="cat">{category.label}</p>
+          <p className="cat">{category.label}{activeMood ? ` · ${activeMood.label}` : ''}</p>
           <p className="title">{active ? active.name : '—'}</p>
           <p className="tnum">
             {tracks.length ? `track ${(idx < 0 ? 0 : idx) + 1} / ${tracks.length}` : 'empty folder'}
-            {category.behaviour === 'loop' ? ' · loop' : ''}
+            {category.behaviour === 'loop' ? (activeMood ? ' · shuffling' : ' · loop') : ''}
           </p>
           <div className="badges">
             <span className="badge on">Loop</span>
-            {ducked && <span className="badge duck">Ducked{category.duckDb ? ` ${category.duckDb}dB` : ''}</span>}
           </div>
           <div className="row">
             <button className="mini" onClick={() => cycle(-1)} aria-label="Previous track">‹</button>
@@ -75,7 +126,10 @@ export default function ForgeDial({ category, cat, tracks, ducked, onToggle, onV
         </div>
       </div>
 
-      <TrackList category={category} tracks={tracks} activeFile={cat.track} onSelect={onSelect} />
+      <TrackList
+        category={category} tracks={tracks} activeFile={cat.track} onSelect={onSelect}
+        moods={moods} expanded={expanded} onToggleExpanded={() => setExpanded((v) => !v)}
+      />
     </div>
   );
 }

@@ -8,8 +8,7 @@
       "folder": "audio/Music",
       "colour": "#F5920B",
       "icon": "flame",
-      "behaviour": "loop",
-      "duckedBy": []
+      "behaviour": "loop"
     },
     {
       "id": "ambience",
@@ -17,9 +16,7 @@
       "folder": "audio/Ambience",
       "colour": "#5FB6CE",
       "icon": "wind",
-      "behaviour": "loop",
-      "duckedBy": ["music"],
-      "duckDb": -6
+      "behaviour": "loop"
     },
     {
       "id": "echoes",

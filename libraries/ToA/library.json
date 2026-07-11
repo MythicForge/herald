@@ -9,7 +9,14 @@
       "colour": "#F5920B",
       "icon": "flame",
       "behaviour": "loop",
-      "duckedBy": []
+      "moods": [
+        {
+          "id": "exploration",
+          "label": "Exploration",
+          "icon": "compass",
+          "colour": "#8E4EC6"
+        }
+      ]
     },
     {
       "id": "ambience",
@@ -18,8 +25,7 @@
       "colour": "#5FB6CE",
       "icon": "wind",
       "behaviour": "loop",
-      "duckedBy": ["music"],
-      "duckDb": -6
+      "moods": []
     },
     {
       "id": "echoes",

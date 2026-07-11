@@ -8,6 +8,7 @@ import ForgeDial from './components/ForgeDial.jsx';
 import Echoes from './components/Echoes.jsx';
 import MasterHeat from './components/MasterHeat.jsx';
 import StateLinks from './components/StateLinks.jsx';
+import Toolbox from './toolbox/Toolbox.jsx';
 
 export default function App() {
   const [boot, setBoot] = useState({ status: 'loading' });
@@ -34,22 +35,31 @@ export default function App() {
       .catch((e) => setBoot({ status: 'error', error: String(e) }));
   }, [libId]);
 
+  // Toolbox edited the library on disk — rescan; Board's useMemo rebuilds the store
+  // from the new library/tracks references (no remount needed, so view/UI state holds).
+  const refreshLibrary = () => Promise.all([getLibrary(libId), getTracks(libId)])
+    .then(([library, tracks]) => setBoot({ status: 'ready', library, tracks }));
+
   if (boot.status === 'loading') return <Splash msg="Heating the forge…" />;
   if (boot.status === 'empty') return <Splash msg="No libraries found. Create one under libraries/ — see the README." />;
   if (boot.status === 'error') return <Splash msg={`Could not reach the forge. ${boot.error}`} />;
 
   return (
-    <Board key={libId} library={boot.library} tracks={boot.tracks} libs={libs} onSwitch={setLibId} />
+    <Board
+      key={libId} library={boot.library} tracks={boot.tracks} libs={libs}
+      onSwitch={setLibId} onLibraryChanged={refreshLibrary}
+    />
   );
 }
 
-function Board({ library, tracks, libs, onSwitch }) {
+function Board({ library, tracks, libs, onSwitch, onLibraryChanged }) {
   const { store, tracksByCat } = useMemo(() => {
     const { state, tracksByCat } = buildInitial(library, tracks);
     const store = createStore(reducer, state);
     return { store, tracksByCat };
   }, [library, tracks]);
 
+  const [view, setView] = useState('anvil'); // 'anvil' | 'toolbox'
   const [armed, setArmed] = useState(engine.isArmed());
   const [toast, setToast] = useState('');
   const toastTimer = useRef();
@@ -71,16 +81,25 @@ function Board({ library, tracks, libs, onSwitch }) {
       engine.setMaster(state.master);
       for (const cat of loopCats) {
         const st = state.categories[cat.id];
-        const ducked = isDucked(cat, state);
-        engine.syncCategory(cat.id, trackUrl(library.id, cat, st.track), cat.behaviour === 'loop', effVol(st.vol, ducked, cat), st.playing, cat.fadeSec);
+        // Manual mode (no mood) loops the single track natively; a shuffling mood
+        // advances through the engine's crossfade watcher instead (Herald mood wheel).
+        engine.syncCategory(cat.id, trackUrl(library.id, cat, st.track), !st.mood, st.vol, st.playing, cat.fadeSec);
       }
       if (action?.type === 'ECHO') engine.fireEcho(action.url, action.vol);
     };
+    if (isPlayer) {
+      for (const cat of loopCats) {
+        engine.onAdvance(cat.id, () => {
+          const st = store.getState().categories[cat.id];
+          store.dispatch(actions.trackEnded(cat.id, st.mood, tracksByCat, st.track, st.played));
+        });
+      }
+    }
     const unsub = store.subscribe(sync);
     const unpersist = attachPersistence(store);
     sync(store.getState()); // apply once on mount
     return () => { unsub(); unpersist(); };
-  }, [store, library, loopCats]);
+  }, [store, library, loopCats, tracksByCat]);
 
   const arm = async () => { const ok = await engine.arm(); setArmed(ok); };
 
@@ -89,27 +108,34 @@ function Board({ library, tracks, libs, onSwitch }) {
 
   return (
     <div className="wrap" onPointerDown={() => { if (!armed) arm(); }}>
-      <Header library={library} libs={libs} onSwitch={onSwitch} armed={armed} onArm={arm} />
-      <MasterHeatBound store={store} />
-      <StateLinksBound store={store} onFlash={flash} />
+      <Header library={library} libs={libs} onSwitch={onSwitch} armed={armed} onArm={arm} view={view} onSetView={setView} />
 
-      <section aria-label="The Anvil, continuous layers">
-        <div className="sect-head"><h2>The Anvil</h2><span className="sub">continuous layers</span></div>
-        <div className="boards">
-          {loopCats.map((cat) => (
-            <DialBound key={cat.id} store={store} category={cat} tracks={tracksByCat[cat.id] || []} onFlash={flash} />
-          ))}
-        </div>
-      </section>
+      {view === 'toolbox' ? (
+        <Toolbox libId={library.id} library={library} tracksByCat={tracksByCat} onChanged={onLibraryChanged} onFlash={flash} />
+      ) : (
+        <>
+          <MasterHeatBound store={store} />
+          <StateLinksBound store={store} onFlash={flash} />
 
-      <aside className={`drawer${echoesOpen ? ' open' : ''}`}>
-        <button className="drawer-tab" onClick={() => setEchoesOpen((v) => !v)} aria-expanded={echoesOpen}>
-          {echoesOpen ? '▸' : '◂'} Echoes
-        </button>
-        <div className="drawer-body">
-          <Echoes category={echoCat} tracks={echoCat ? (tracksByCat[echoCat.id] || []) : []} onFire={fireEcho} />
-        </div>
-      </aside>
+          <section aria-label="The Anvil, continuous layers">
+            <div className="sect-head"><h2>The Anvil</h2><span className="sub">continuous layers</span></div>
+            <div className="boards">
+              {loopCats.map((cat) => (
+                <DialBound key={cat.id} store={store} category={cat} tracks={tracksByCat[cat.id] || []} tracksByCat={tracksByCat} onFlash={flash} />
+              ))}
+            </div>
+          </section>
+
+          <aside className={`drawer${echoesOpen ? ' open' : ''}`}>
+            <button className="drawer-tab" onClick={() => setEchoesOpen((v) => !v)} aria-expanded={echoesOpen}>
+              {echoesOpen ? '▸' : '◂'} Echoes
+            </button>
+            <div className="drawer-body">
+              <Echoes category={echoCat} tracks={echoCat ? (tracksByCat[echoCat.id] || []) : []} onFire={fireEcho} />
+            </div>
+          </aside>
+        </>
+      )}
 
       {!armed && <button className="armhint" onClick={arm}>◉ Tap to arm audio</button>}
       <div className={`toast${toast ? ' show' : ''}`}>{toast}</div>
@@ -123,15 +149,18 @@ function MasterHeatBound({ store }) {
   return <MasterHeat value={master} onChange={(v) => store.dispatch(actions.master(v))} />;
 }
 
-function DialBound({ store, category, tracks, onFlash }) {
+function DialBound({ store, category, tracks, tracksByCat, onFlash }) {
   const cat = useStore(store, (s) => s.categories[category.id]);
-  const ducked = useStore(store, (s) => isDucked(category, s));
   return (
     <ForgeDial
-      category={category} cat={cat} tracks={tracks} ducked={ducked}
+      category={category} cat={cat} tracks={tracks}
       onToggle={() => { store.dispatch(actions.toggle(category.id)); onFlash(`${category.label} · ${cat.playing ? 'paused' : 'playing'}`); }}
       onVol={(v) => store.dispatch(actions.vol(category.id, v))}
       onSelect={(file) => store.dispatch(actions.select(category.id, file))}
+      onSetMood={(moodId) => {
+        store.dispatch(actions.setMood(category.id, moodId, tracksByCat, cat.track, cat.played));
+        onFlash(`${category.label} · ${(category.moods || []).find((m) => m.id === moodId)?.label ?? moodId}`);
+      }}
     />
   );
 }
@@ -147,7 +176,7 @@ function StateLinksBound({ store, onFlash }) {
   );
 }
 
-function Header({ library, libs, onSwitch, armed, onArm }) {
+function Header({ library, libs, onSwitch, armed, onArm, view, onSetView }) {
   return (
     <header>
       <div className="brand">
@@ -162,6 +191,9 @@ function Header({ library, libs, onSwitch, armed, onArm }) {
       ) : (
         <span className="pill">Library · <b>{library.name}</b></span>
       )}
+      <button className="toggle" onClick={() => onSetView(view === 'anvil' ? 'toolbox' : 'anvil')}>
+        {view === 'anvil' ? '🛠 Toolbox' : '◂ Anvil'}
+      </button>
       {!armed && <button className="pill" onClick={onArm}>◉ Arm</button>}
       <ThemeToggle />
     </header>
@@ -181,16 +213,6 @@ function Splash({ msg }) {
   return <div className="splash"><h1 className="mark">Herald</h1><p>{msg}</p></div>;
 }
 
-// ---- ducking helpers (config-driven; full ramp lands in Heat 3) ----
-function isDucked(cat, state) {
-  if (!cat.duckedBy?.length) return false;
-  return cat.duckedBy.some((id) => state.categories[id]?.playing);
-}
-function effVol(vol, ducked, cat) {
-  if (!ducked) return vol;
-  const db = cat.duckDb ?? -6;
-  return vol * Math.pow(10, db / 80);
-}
 function nameOf(cat, file, byCat) {
   return (byCat[cat.id] || []).find((t) => t.file === file)?.name || file;
 }

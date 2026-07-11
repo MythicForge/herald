@@ -14,7 +14,7 @@ export function buildInitial(library, tracks) {
   for (const cat of library.categories) {
     if (cat.behaviour !== 'loop') continue;
     const first = byCat[cat.id]?.[0]?.file ?? null;
-    categories[cat.id] = { track: first, vol: 0.7, playing: false };
+    categories[cat.id] = { track: first, vol: 0.7, playing: false, mood: null, played: [] };
   }
 
   let state = { libraryId: library.id, master: 0.72, categories, links: seedLinks(library, byCat) };
@@ -50,6 +50,25 @@ function seedLinks(library, byCat) {
   });
 }
 
+// Random-pick a track from one mood's pool, excluding the current track and anything
+// already played this shuffle cycle. When the pool is exhausted, reshuffle (still
+// avoiding an immediate repeat of the current track). Returns null if the mood has no
+// tracks at all. The random pick lives here, in the action creator, so the reducer
+// stays a pure function of (state, action) — Heat 2's server can roll the same way.
+function pickFromMood(tracksByCat, catId, moodId, played, currentFile) {
+  const pool = (tracksByCat[catId] || []).filter((t) => (t.mood || 'general') === moodId);
+  if (!pool.length) return null;
+  let available = pool.filter((t) => !played.includes(t.file) && t.file !== currentFile);
+  let nextPlayed = played;
+  if (!available.length) {
+    available = pool.filter((t) => t.file !== currentFile);
+    if (!available.length) available = pool; // only one track total in this mood
+    nextPlayed = [];
+  }
+  const pick = available[Math.floor(Math.random() * available.length)];
+  return { file: pick.file, played: [...nextPlayed, pick.file] };
+}
+
 // ---- reducer ----
 function withCat(state, catId, patch) {
   return { ...state, categories: { ...state.categories, [catId]: { ...state.categories[catId], ...patch } } };
@@ -60,7 +79,9 @@ export function reducer(state, a) {
     case 'SET_MASTER': return { ...state, master: a.vol };
     case 'SET_VOL':    return withCat(state, a.cat, { vol: a.vol });
     case 'TOGGLE':     return withCat(state, a.cat, { playing: !state.categories[a.cat].playing });
-    case 'SELECT':     return withCat(state, a.cat, { track: a.file, playing: true });
+    case 'SELECT':     return withCat(state, a.cat, { track: a.file, playing: true, mood: null });
+    case 'SET_MOOD':   return withCat(state, a.cat, { mood: a.mood, track: a.file, playing: true, played: a.played });
+    case 'TRACK_ENDED':return withCat(state, a.cat, { track: a.file, playing: true, played: a.played });
     case 'ECHO':       return state; // side-effect only, no state change
     case 'SAVE_LINK': {
       const snapshot = {};
@@ -90,6 +111,21 @@ export const actions = {
   echo: (url, vol = 1) => ({ type: 'ECHO', url, vol }),
   saveLink: (label) => ({ type: 'SAVE_LINK', label }),
   recall: (id) => ({ type: 'RECALL', id }),
+  // Tapping a mood chip: picks a random track from that mood (or re-rolls if it's
+  // already active). No-op if the mood turns out to have no tracks.
+  setMood: (cat, moodId, tracksByCat, currentTrack, played) => {
+    const pick = pickFromMood(tracksByCat, cat, moodId, played, currentTrack);
+    if (!pick) return { type: 'NOOP' };
+    return { type: 'SET_MOOD', cat, mood: moodId, file: pick.file, played: pick.played };
+  },
+  // Fired by the engine's end-of-track watcher when a mood is shuffling. Manual mode
+  // (mood: null) never reaches here — the engine loops those natively.
+  trackEnded: (cat, moodId, tracksByCat, currentTrack, played) => {
+    if (!moodId) return { type: 'NOOP' };
+    const pick = pickFromMood(tracksByCat, cat, moodId, played, currentTrack);
+    if (!pick) return { type: 'NOOP' };
+    return { type: 'TRACK_ENDED', cat, file: pick.file, played: pick.played };
+  },
 };
 
 // ---- persistence: subscribe once, write on change ----

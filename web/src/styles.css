@@ -36,7 +36,8 @@ button{font-family:inherit; color:inherit}
 :focus-visible{outline:2px solid var(--accent); outline-offset:2px}
 
 /* header */
-header{display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:22px}
+header{display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:22px;
+  position:relative; z-index:19} /* above .drawer (18) — the fixed drawer would otherwise paint over header controls on wide viewports */
 .brand{display:flex; align-items:baseline; gap:14px; min-width:0}
 .mark{font-family:var(--fd); font-weight:700; letter-spacing:.34em; font-size:clamp(26px,4vw,40px);
   text-transform:uppercase; margin:0; line-height:1;
@@ -97,7 +98,6 @@ section{background:linear-gradient(180deg,var(--panel),var(--bg2)); border:1px s
   -webkit-mask:radial-gradient(farthest-side,#0000 84%,#000 86%);
   mask:radial-gradient(farthest-side,#0000 84%,#000 86%); transition:filter .3s}
 .board.idle .ring{filter:saturate(.15) brightness(.6)}
-.board.ducked .ring{filter:saturate(.55) brightness(.8)}
 .marker{position:absolute; top:50%; left:50%; width:24px; height:24px; margin:-12px 0 0 -12px;
   border-radius:50%;
   background:radial-gradient(circle at 35% 30%,#fff4da,var(--e3) 50%,var(--e1));
@@ -113,6 +113,42 @@ section{background:linear-gradient(180deg,var(--panel),var(--bg2)); border:1px s
   animation:flicker 3.2s ease-in-out infinite}
 @keyframes flicker{0%,100%{box-shadow:inset 0 0 30px rgba(245,146,11,.16),0 0 30px rgba(245,146,11,.12)}
   50%{box-shadow:inset 0 0 38px rgba(245,146,11,.26),0 0 44px rgba(245,146,11,.22)}}
+
+/* mood wheel — the signature move: the forge's own coals tint to the active mood */
+.board.has-moods .core{inset:56px}
+.board.has-moods canvas.spec,.board.has-moods .core .state{display:none}
+.board.mood-active.playing .core{border-color:var(--mood-glow);
+  animation:flicker-mood 3.2s ease-in-out infinite}
+@keyframes flicker-mood{
+  0%,100%{box-shadow:inset 0 0 30px color-mix(in srgb,var(--mood-glow) 55%,transparent),
+    0 0 30px color-mix(in srgb,var(--mood-glow) 45%,transparent)}
+  50%{box-shadow:inset 0 0 38px color-mix(in srgb,var(--mood-glow) 65%,transparent),
+    0 0 44px color-mix(in srgb,var(--mood-glow) 55%,transparent)}}
+
+/* the volume ring and its marker tint too — the whole slider reads as "this mood" */
+.board.mood-active .ring{
+  background:conic-gradient(from calc(var(--start,210) * 1deg),
+    color-mix(in srgb,var(--mood-glow) 60%,black) 0,
+    color-mix(in srgb,var(--mood-glow) 85%,black) calc(var(--pct,0) * var(--sweep,300) / 360 * .4%),
+    var(--mood-glow) calc(var(--pct,0) * var(--sweep,300) / 360 * .75%),
+    color-mix(in srgb,var(--mood-glow) 70%,white) calc(var(--pct,0) * var(--sweep,300) / 360 * 1%),
+    var(--track) calc(var(--pct,0) * var(--sweep,300) / 360 * 1%) calc(var(--sweep,300) / 360 * 100%),
+    transparent calc(var(--sweep,300) / 360 * 100%))}
+.board.mood-active .marker{
+  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--mood-glow) 40%,white),
+    var(--mood-glow) 50%,color-mix(in srgb,var(--mood-glow) 60%,black));
+  box-shadow:0 0 11px color-mix(in srgb,var(--mood-glow) 85%,transparent)}
+.board.mood-active .trk.active .dot{background:var(--mood-glow); box-shadow:0 0 8px var(--mood-glow)}
+
+.moodring{position:absolute; inset:0; pointer-events:none}
+.moodchip{position:absolute; top:50%; left:50%; width:28px; height:28px; margin:-14px 0 0 -14px;
+  border-radius:50%; border:1px solid var(--edge); background:var(--panel2); color:var(--dim);
+  display:flex; align-items:center; justify-content:center; cursor:pointer; pointer-events:auto;
+  transition:background .15s, color .15s, border-color .15s, box-shadow .15s}
+.moodchip:hover{border-color:var(--edge-hot); color:var(--txt)}
+.moodchip.active{background:var(--chip); border-color:var(--chip); color:#1b1206;
+  box-shadow:0 0 10px var(--chip)}
+.moodchip.overflow{font-family:var(--fm); font-size:11px; color:var(--faint)}
 .core .state{font-family:var(--fm); font-size:9.5px; letter-spacing:.16em; text-transform:uppercase;
   color:var(--dim); font-variant-numeric:tabular-nums}
 .board.playing .core .state{color:var(--accent-ink)}
@@ -131,7 +167,6 @@ canvas.spec{width:74px; height:19px; opacity:.9}
 .badge{font-family:var(--fm); font-size:10px; letter-spacing:.1em; text-transform:uppercase;
   padding:4px 9px; border-radius:999px; border:1px solid var(--edge); color:var(--dim)}
 .badge.on{color:var(--accent-ink); border-color:var(--edge-hot)}
-.badge.duck{color:var(--quench); border-color:color-mix(in srgb,var(--quench) 45%,transparent)}
 .row{display:flex; gap:8px; margin-top:14px}
 .mini{width:32px; height:32px; border-radius:8px; border:1px solid var(--edge); background:var(--panel);
   cursor:pointer; font-size:15px; line-height:1; display:flex; align-items:center; justify-content:center}
@@ -139,9 +174,14 @@ canvas.spec{width:74px; height:19px; opacity:.9}
 
 /* track list */
 .tracklist{margin-top:14px; border-top:1px solid var(--edge); padding-top:10px}
-.tl-head{display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:6px}
+.tl-head{display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:0;
+  width:100%; background:none; border:none; padding:0 0 6px; cursor:pointer; font:inherit}
 .tl-head .path{font-family:var(--fm); font-size:10px; letter-spacing:.08em; color:var(--faint)}
 .tl-head .count{font-family:var(--fm); font-size:10px; color:var(--faint); font-variant-numeric:tabular-nums}
+.tl-head:hover .path{color:var(--accent-ink)}
+.tl-group{font-family:var(--fm); font-size:10px; letter-spacing:.16em; text-transform:uppercase;
+  color:var(--faint); margin:10px 2px 4px}
+.tl-group:first-child{margin-top:2px}
 .tl-rows{display:flex; flex-direction:column; gap:1px; max-height:172px; overflow-y:auto;
   scrollbar-width:thin; scrollbar-color:var(--edge-hot) transparent}
 .tl-rows::-webkit-scrollbar{width:6px}
@@ -161,7 +201,6 @@ canvas.spec{width:74px; height:19px; opacity:.9}
 .trk.active .dot{opacity:1; border-radius:50%; transform:none;
   background:radial-gradient(circle at 35% 30%,#fff4da,var(--e2) 55%,var(--e0));
   box-shadow:0 0 8px rgba(245,146,11,.7)}
-.board.ducked .trk.active .dot{background:var(--quench); box-shadow:0 0 8px var(--quench)}
 
 /* echoes */
 .pads{display:grid; grid-template-columns:repeat(3,1fr); gap:12px}
@@ -226,5 +265,50 @@ canvas.spec{width:74px; height:19px; opacity:.9}
 .splash{min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center;
   gap:14px; text-align:center; padding:24px}
 .splash p{font-family:var(--fm); font-size:13px; letter-spacing:.04em; color:var(--dim); max-width:46ch}
+
+/* toolbox */
+.tb-error{font-family:var(--fm); font-size:12px; color:var(--e1); border:1px solid var(--edge-hot);
+  background:var(--panel2); border-radius:10px; padding:9px 14px; margin-bottom:14px}
+.tb-panes{display:grid; grid-template-columns:minmax(260px,1fr) minmax(300px,1.4fr); gap:18px}
+@media (max-width:760px){.tb-panes{grid-template-columns:1fr}}
+.tb-cat{margin-bottom:18px}
+.tb-cat-label{font-family:var(--fd); font-size:15px; font-weight:600; margin:0 0 8px}
+.tb-mood-row{display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--edge)}
+.tb-swatch{width:20px; height:20px; flex:none; border-radius:6px; border:1px solid var(--edge);
+  background:var(--sw); cursor:pointer}
+.tb-swatch:hover{border-color:var(--edge-hot)}
+.tb-icon-btn{width:28px; height:28px; flex:none; border-radius:6px; border:1px solid var(--edge);
+  background:var(--panel); color:var(--txt); display:flex; align-items:center; justify-content:center; cursor:pointer}
+.tb-icon-btn:hover{border-color:var(--edge-hot); color:var(--accent-ink)}
+.tb-mood-label{flex:1; min-width:0; background:none; border:1px solid transparent; color:var(--txt);
+  font-family:var(--fb); font-size:13.5px; padding:5px 7px; border-radius:6px}
+.tb-mood-label:hover,.tb-mood-label:focus{border-color:var(--edge); outline:none}
+.tb-newmood{display:flex; gap:8px; margin-top:8px}
+.tb-newmood input{flex:1; min-width:0; background:var(--panel); border:1px solid var(--edge); color:var(--txt);
+  font-family:var(--fb); font-size:13px; padding:7px 10px; border-radius:8px}
+.tb-table-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px}
+.tb-table-head .count{font-family:var(--fm); font-size:10px; color:var(--faint); text-transform:uppercase; letter-spacing:.1em}
+.tb-row{display:flex; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px solid var(--edge)}
+.tb-row .nm{flex:1; min-width:0; font-size:13.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.tb-row .dur{font-family:var(--fm); font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums; flex:none}
+.tb-row select{font-family:var(--fm); font-size:11.5px; background:var(--panel); border:1px solid var(--edge);
+  color:var(--txt); border-radius:6px; padding:5px 8px}
+
+.tb-overlay{position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:30; display:flex;
+  align-items:center; justify-content:center; padding:20px}
+.tb-tray{background:linear-gradient(180deg,var(--panel2),var(--bg2)); border:1px solid var(--edge-hot);
+  border-radius:var(--r); padding:18px; max-width:420px; width:100%; max-height:80vh; overflow-y:auto;
+  box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.tb-tray-head{font-family:var(--fd); font-size:14px; letter-spacing:.08em; text-transform:uppercase; margin:0 0 10px}
+.tb-icon-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(34px,1fr)); gap:6px; margin-bottom:4px}
+.tb-icon-cell{width:34px; height:34px; border-radius:6px; border:1px solid var(--edge); background:var(--panel);
+  color:var(--txt); display:flex; align-items:center; justify-content:center; cursor:pointer}
+.tb-icon-cell:hover{border-color:var(--edge-hot); color:var(--accent-ink)}
+.tb-colour-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:14px}
+.tb-colour-cell{aspect-ratio:1; border-radius:8px; border:1px solid var(--edge); background:var(--sw); cursor:pointer}
+.tb-colour-cell:hover{border-color:var(--txt)}
+.tb-hex-row{display:flex; gap:8px}
+.tb-hex-row input{flex:1; background:var(--panel); border:1px solid var(--edge); color:var(--txt);
+  font-family:var(--fm); font-size:13px; padding:7px 10px; border-radius:8px; text-transform:uppercase}
 
 @media (prefers-reduced-motion:reduce){*{animation:none !important; transition:none !important}}
