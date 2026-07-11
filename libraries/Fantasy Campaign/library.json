@@ -1,0 +1,34 @@
+{
+  "id": "fantasy-campaign",
+  "name": "Fantasy Campaign",
+  "categories": [
+    {
+      "id": "music",
+      "label": "Music",
+      "folder": "audio/Music",
+      "colour": "#F5920B",
+      "icon": "flame",
+      "behaviour": "loop",
+      "duckedBy": []
+    },
+    {
+      "id": "ambience",
+      "label": "Ambience",
+      "folder": "audio/Ambience",
+      "colour": "#5FB6CE",
+      "icon": "wind",
+      "behaviour": "loop",
+      "duckedBy": ["music"],
+      "duckDb": -6
+    },
+    {
+      "id": "echoes",
+      "label": "Echoes",
+      "folder": "audio/Echoes",
+      "colour": "#C4360C",
+      "icon": "swords",
+      "behaviour": "one-shot"
+    }
+  ],
+  "stateLinks": []
+}

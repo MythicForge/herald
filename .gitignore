@@ -1,0 +1,9 @@
+node_modules/
+web/dist/
+.DS_Store
+*.log
+
+# user audio stays local, never committed
+libraries/**/audio/**
+!libraries/**/audio/**/.gitkeep
+docs/

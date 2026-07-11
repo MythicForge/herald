@@ -1,0 +1,196 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getLibraries, getLibrary, getTracks, trackUrl } from './api.js';
+import { createStore, buildInitial, reducer, actions, attachPersistence } from './store/herald.js';
+import { useStore } from './store/useStore.js';
+import * as engine from './audio/engine.js';
+import { isPlayer } from './role.js';
+import ForgeDial from './components/ForgeDial.jsx';
+import Echoes from './components/Echoes.jsx';
+import MasterHeat from './components/MasterHeat.jsx';
+import StateLinks from './components/StateLinks.jsx';
+
+export default function App() {
+  const [boot, setBoot] = useState({ status: 'loading' });
+  const [libs, setLibs] = useState([]);
+  const [libId, setLibId] = useState(null);
+
+  // pick the library (saved choice, else first)
+  useEffect(() => {
+    getLibraries().then((list) => {
+      setLibs(list);
+      if (!list.length) return setBoot({ status: 'empty' });
+      const saved = localStorage.getItem('herald:lib');
+      setLibId(list.find((l) => l.id === saved)?.id ?? list[0].id);
+    }).catch((e) => setBoot({ status: 'error', error: String(e) }));
+  }, []);
+
+  // load the chosen library + its tracks, build a fresh store
+  useEffect(() => {
+    if (!libId) return;
+    localStorage.setItem('herald:lib', libId);
+    setBoot({ status: 'loading' });
+    Promise.all([getLibrary(libId), getTracks(libId)])
+      .then(([library, tracks]) => setBoot({ status: 'ready', library, tracks }))
+      .catch((e) => setBoot({ status: 'error', error: String(e) }));
+  }, [libId]);
+
+  if (boot.status === 'loading') return <Splash msg="Heating the forge…" />;
+  if (boot.status === 'empty') return <Splash msg="No libraries found. Create one under libraries/ — see the README." />;
+  if (boot.status === 'error') return <Splash msg={`Could not reach the forge. ${boot.error}`} />;
+
+  return (
+    <Board key={libId} library={boot.library} tracks={boot.tracks} libs={libs} onSwitch={setLibId} />
+  );
+}
+
+function Board({ library, tracks, libs, onSwitch }) {
+  const { store, tracksByCat } = useMemo(() => {
+    const { state, tracksByCat } = buildInitial(library, tracks);
+    const store = createStore(reducer, state);
+    return { store, tracksByCat };
+  }, [library, tracks]);
+
+  const [armed, setArmed] = useState(engine.isArmed());
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef();
+  const flash = (m) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 1600); };
+
+  const [echoesOpen, setEchoesOpen] = useState(() => {
+    const saved = localStorage.getItem('herald:echoesOpen');
+    return saved !== null ? saved === '1' : window.innerWidth >= 1100;
+  });
+  useEffect(() => { localStorage.setItem('herald:echoesOpen', echoesOpen ? '1' : '0'); }, [echoesOpen]);
+
+  const loopCats = library.categories.filter((c) => c.behaviour === 'loop');
+  const echoCat = library.categories.find((c) => c.behaviour === 'one-shot');
+
+  // Engine reconciliation: every state change → drive the Player's audio graph.
+  useEffect(() => {
+    const sync = (state, action) => {
+      if (!isPlayer) return;
+      engine.setMaster(state.master);
+      for (const cat of loopCats) {
+        const st = state.categories[cat.id];
+        const ducked = isDucked(cat, state);
+        engine.syncCategory(cat.id, trackUrl(library.id, cat, st.track), cat.behaviour === 'loop', effVol(st.vol, ducked, cat), st.playing, cat.fadeSec);
+      }
+      if (action?.type === 'ECHO') engine.fireEcho(action.url, action.vol);
+    };
+    const unsub = store.subscribe(sync);
+    const unpersist = attachPersistence(store);
+    sync(store.getState()); // apply once on mount
+    return () => { unsub(); unpersist(); };
+  }, [store, library, loopCats]);
+
+  const arm = async () => { const ok = await engine.arm(); setArmed(ok); };
+
+  const dispatch = (a) => store.dispatch(a);
+  const fireEcho = (file) => { if (!armed) arm(); dispatch(actions.echo(trackUrl(library.id, echoCat, file), 1)); flash(`Echo · ${nameOf(echoCat, file, tracksByCat)}`); };
+
+  return (
+    <div className="wrap" onPointerDown={() => { if (!armed) arm(); }}>
+      <Header library={library} libs={libs} onSwitch={onSwitch} armed={armed} onArm={arm} />
+      <MasterHeatBound store={store} />
+      <StateLinksBound store={store} onFlash={flash} />
+
+      <section aria-label="The Anvil, continuous layers">
+        <div className="sect-head"><h2>The Anvil</h2><span className="sub">continuous layers</span></div>
+        <div className="boards">
+          {loopCats.map((cat) => (
+            <DialBound key={cat.id} store={store} category={cat} tracks={tracksByCat[cat.id] || []} onFlash={flash} />
+          ))}
+        </div>
+      </section>
+
+      <aside className={`drawer${echoesOpen ? ' open' : ''}`}>
+        <button className="drawer-tab" onClick={() => setEchoesOpen((v) => !v)} aria-expanded={echoesOpen}>
+          {echoesOpen ? '▸' : '◂'} Echoes
+        </button>
+        <div className="drawer-body">
+          <Echoes category={echoCat} tracks={echoCat ? (tracksByCat[echoCat.id] || []) : []} onFire={fireEcho} />
+        </div>
+      </aside>
+
+      {!armed && <button className="armhint" onClick={arm}>◉ Tap to arm audio</button>}
+      <div className={`toast${toast ? ' show' : ''}`}>{toast}</div>
+    </div>
+  );
+}
+
+// ---- store-bound wrappers keep re-renders scoped ----
+function MasterHeatBound({ store }) {
+  const master = useStore(store, (s) => s.master);
+  return <MasterHeat value={master} onChange={(v) => store.dispatch(actions.master(v))} />;
+}
+
+function DialBound({ store, category, tracks, onFlash }) {
+  const cat = useStore(store, (s) => s.categories[category.id]);
+  const ducked = useStore(store, (s) => isDucked(category, s));
+  return (
+    <ForgeDial
+      category={category} cat={cat} tracks={tracks} ducked={ducked}
+      onToggle={() => { store.dispatch(actions.toggle(category.id)); onFlash(`${category.label} · ${cat.playing ? 'paused' : 'playing'}`); }}
+      onVol={(v) => store.dispatch(actions.vol(category.id, v))}
+      onSelect={(file) => store.dispatch(actions.select(category.id, file))}
+    />
+  );
+}
+
+function StateLinksBound({ store, onFlash }) {
+  const links = useStore(store, (s) => s.links);
+  return (
+    <StateLinks
+      links={links}
+      onRecall={(id) => { store.dispatch(actions.recall(id)); onFlash(`Recalled · ${links.find((l) => l.id === id)?.label}`); }}
+      onSave={() => { const label = prompt('Name this scene', 'New scene'); if (label) { store.dispatch(actions.saveLink(label)); onFlash(`Saved · ${label}`); } }}
+    />
+  );
+}
+
+function Header({ library, libs, onSwitch, armed, onArm }) {
+  return (
+    <header>
+      <div className="brand">
+        <h1 className="mark">Herald</h1>
+        <span className="tagline">forge &amp; anvil · local audio</span>
+      </div>
+      <span className="spacer" />
+      {libs.length > 1 ? (
+        <select className="pill" value={library.id} onChange={(e) => onSwitch(e.target.value)} aria-label="Library">
+          {libs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+        </select>
+      ) : (
+        <span className="pill">Library · <b>{library.name}</b></span>
+      )}
+      {!armed && <button className="pill" onClick={onArm}>◉ Arm</button>}
+      <ThemeToggle />
+    </header>
+  );
+}
+
+function ThemeToggle() {
+  const flip = () => {
+    const r = document.documentElement;
+    const cur = r.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    r.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
+  };
+  return <button className="toggle" onClick={flip}>◑ Theme</button>;
+}
+
+function Splash({ msg }) {
+  return <div className="splash"><h1 className="mark">Herald</h1><p>{msg}</p></div>;
+}
+
+// ---- ducking helpers (config-driven; full ramp lands in Heat 3) ----
+function isDucked(cat, state) {
+  if (!cat.duckedBy?.length) return false;
+  return cat.duckedBy.some((id) => state.categories[id]?.playing);
+}
+function effVol(vol, ducked, cat) {
+  if (!ducked) return vol;
+  const db = cat.duckDb ?? -6;
+  return vol * Math.pow(10, db / 80);
+}
+function nameOf(cat, file, byCat) {
+  return (byCat[cat.id] || []).find((t) => t.file === file)?.name || file;
+}
