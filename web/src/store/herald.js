@@ -17,13 +17,13 @@ export function buildInitial(library, tracks) {
     categories[cat.id] = { track: first, vol: 0.7, playing: false, mood: null, played: [] };
   }
 
-  let state = { libraryId: library.id, master: 0.72, categories, links: seedLinks(library, byCat) };
+  let state = { libraryId: library.id, master: 0.72, transport: true, categories, links: seedLinks(library, byCat) };
 
   // merge saved runtime state
   try {
     const saved = JSON.parse(localStorage.getItem(KEY(library.id)) || 'null');
     if (saved) {
-      state = { ...state, master: saved.master ?? state.master };
+      state = { ...state, master: saved.master ?? state.master, transport: saved.transport ?? state.transport };
       for (const id in state.categories) {
         if (saved.categories?.[id]) {
           state.categories[id] = { ...state.categories[id], ...saved.categories[id] };
@@ -77,6 +77,7 @@ function withCat(state, catId, patch) {
 export function reducer(state, a) {
   switch (a.type) {
     case 'SET_MASTER': return { ...state, master: a.vol };
+    case 'SET_TRANSPORT': return { ...state, transport: a.playing };
     case 'SET_VOL':    return withCat(state, a.cat, { vol: a.vol });
     case 'TOGGLE':     return withCat(state, a.cat, { playing: !state.categories[a.cat].playing });
     case 'SELECT':     return withCat(state, a.cat, { track: a.file, playing: true, mood: null });
@@ -105,6 +106,7 @@ export function reducer(state, a) {
 // ---- action creators ----
 export const actions = {
   master: (vol) => ({ type: 'SET_MASTER', vol }),
+  transport: (playing) => ({ type: 'SET_TRANSPORT', playing }),
   vol: (cat, vol) => ({ type: 'SET_VOL', cat, vol }),
   toggle: (cat) => ({ type: 'TOGGLE', cat }),
   select: (cat, file) => ({ type: 'SELECT', cat, file }),
@@ -133,7 +135,7 @@ export function attachPersistence(store) {
   return store.subscribe((state) => {
     try {
       localStorage.setItem(KEY(state.libraryId), JSON.stringify({
-        master: state.master, categories: state.categories,
+        master: state.master, transport: state.transport, categories: state.categories,
       }));
       localStorage.setItem(LINKS_KEY(state.libraryId), JSON.stringify(state.links));
     } catch { /* storage full / private mode — non-fatal */ }

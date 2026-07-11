@@ -9,9 +9,14 @@ const AC = window.AudioContext || window.webkitAudioContext;
 
 const DEFAULT_FADE = 1.2; // seconds, overridable per category via Category.fadeSec
 
+const TRANSITION_FADE = 1.6; // seconds, master play/pause fade
+
 let ctx = null;
 let master = null;
 let armed = false;
+let masterVol = 1;             // the GM's set master level (0..1)
+let transportPlaying = true;   // master transport — false = globally faded to silence
+let transportFadeUntil = 0;    // ctx.time when the current transport fade finishes
 const cats = new Map();      // catId → { decks:[{el,gain},{el,gain}], active, catGain, analyser, fadeGen }
 const echoCache = new Map(); // url → AudioBuffer
 
@@ -34,7 +39,34 @@ export async function arm() {
   return armed;
 }
 
-export function setMaster(vol) { ensure(); master.gain.value = clamp(vol); }
+// Master level lives here; when the transport is playing it drives master.gain directly.
+// While a transport fade is in flight we leave the ramp alone (don't snap it).
+export function setMaster(vol) {
+  ensure();
+  masterVol = clamp(vol);
+  if (transportPlaying && ctx.currentTime >= transportFadeUntil) master.gain.value = masterVol;
+}
+
+export function isTransportPlaying() { return transportPlaying; }
+
+// Master play/pause: fade master.gain between the set level (play) and 0 (pause) over
+// fadeSec. Purely a master-bus fade — per-category decks keep their own state, so the
+// store rule (components → dispatch → reducer) is untouched. fadeSec:0 = instant (mount).
+export function setTransport(playing, fadeSec = TRANSITION_FADE) {
+  ensure();
+  transportPlaying = playing;
+  const now = ctx.currentTime;
+  const target = playing ? masterVol : 0;
+  master.gain.cancelScheduledValues(now);
+  master.gain.setValueAtTime(master.gain.value, now);
+  if (fadeSec > 0) {
+    master.gain.linearRampToValueAtTime(target, now + fadeSec);
+    transportFadeUntil = now + fadeSec;
+  } else {
+    master.gain.setValueAtTime(target, now);
+    transportFadeUntil = 0;
+  }
+}
 
 function makeDeck() {
   const el = new Audio();

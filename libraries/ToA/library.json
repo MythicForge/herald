@@ -15,6 +15,42 @@
           "label": "Exploration",
           "icon": "compass",
           "colour": "#8E4EC6"
+        },
+        {
+          "id": "dread",
+          "label": "Dread",
+          "icon": "skull",
+          "colour": "#7A2048"
+        },
+        {
+          "id": "tavern",
+          "label": "Tavern",
+          "icon": "beer",
+          "colour": "#4FAE8A"
+        },
+        {
+          "id": "mystery",
+          "label": "Mystery",
+          "icon": "eye",
+          "colour": "#D8CBB0"
+        },
+        {
+          "id": "combat",
+          "label": "Combat",
+          "icon": "swords",
+          "colour": "#E5484D"
+        },
+        {
+          "id": "somber",
+          "label": "Somber",
+          "icon": "cloud-rain",
+          "colour": "#8E4EC6"
+        },
+        {
+          "id": "tension",
+          "label": "Tension",
+          "icon": "gauge",
+          "colour": "#5C7086"
         }
       ]
     },
@@ -25,7 +61,56 @@
       "colour": "#5FB6CE",
       "icon": "wind",
       "behaviour": "loop",
-      "moods": []
+      "moods": [
+        {
+          "id": "settlements",
+          "label": "Settlements",
+          "icon": "building-2",
+          "colour": "#D9A441"
+        },
+        {
+          "id": "jungle",
+          "label": "Jungle",
+          "icon": "trees",
+          "colour": "#4FAE8A"
+        },
+        {
+          "id": "ruins",
+          "label": "Ruins",
+          "icon": "castle",
+          "colour": "#5C7086"
+        },
+        {
+          "id": "coasts",
+          "label": "Coasts",
+          "icon": "waves",
+          "colour": "#5B5EA6"
+        },
+        {
+          "id": "caves",
+          "label": "Caves",
+          "icon": "gem",
+          "colour": "#7A2048"
+        },
+        {
+          "id": "volcanic",
+          "label": "Volcanic",
+          "icon": "flame",
+          "colour": "#E5484D"
+        },
+        {
+          "id": "temples",
+          "label": "Temples",
+          "icon": "landmark",
+          "colour": "#D8CBB0"
+        },
+        {
+          "id": "planar",
+          "label": "Planar",
+          "icon": "sparkles",
+          "colour": "#8E4EC6"
+        }
+      ]
     },
     {
       "id": "echoes",

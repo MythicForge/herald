@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 
-// Global output level, drawn as a molten bar. Drag to set.
-export default function MasterHeat({ value, onChange }) {
+// Global output level, drawn as a molten bar. Drag to set. The transport button on the
+// left is the master play/pause — it crossfades every layer in/out at the engine's bus.
+export default function MasterHeat({ value, onChange, playing, onToggleTransport }) {
   const barRef = useRef(null);
   const pct = Math.round(value * 100);
 
@@ -13,6 +14,16 @@ export default function MasterHeat({ value, onChange }) {
 
   return (
     <div className="master">
+      <button
+        className={`transport${playing ? ' playing' : ''}`}
+        onClick={onToggleTransport}
+        aria-label={playing ? 'Pause all (fade out)' : 'Play all (fade in)'}
+        aria-pressed={playing}
+      >
+        {playing
+          ? <svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></svg>
+          : <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>}
+      </button>
       <span className="lbl">Master Volume</span>
       <div
         ref={barRef} className="heatbar" style={{ '--m': `${pct}%` }}

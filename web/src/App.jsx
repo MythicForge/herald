@@ -7,6 +7,7 @@ import { isPlayer } from './role.js';
 import ForgeDial from './components/ForgeDial.jsx';
 import Echoes from './components/Echoes.jsx';
 import MasterHeat from './components/MasterHeat.jsx';
+import TrackBrowser from './components/TrackBrowser.jsx';
 import StateLinks from './components/StateLinks.jsx';
 import Toolbox from './toolbox/Toolbox.jsx';
 
@@ -65,6 +66,8 @@ function Board({ library, tracks, libs, onSwitch, onLibraryChanged }) {
   const toastTimer = useRef();
   const flash = (m) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 1600); };
 
+  const [browseOpen, setBrowseOpen] = useState(false);
+
   const [echoesOpen, setEchoesOpen] = useState(() => {
     const saved = localStorage.getItem('herald:echoesOpen');
     return saved !== null ? saved === '1' : window.innerWidth >= 1100;
@@ -76,9 +79,14 @@ function Board({ library, tracks, libs, onSwitch, onLibraryChanged }) {
 
   // Engine reconciliation: every state change → drive the Player's audio graph.
   useEffect(() => {
+    let lastTransport = null; // fade only when the master transport actually flips
     const sync = (state, action) => {
       if (!isPlayer) return;
       engine.setMaster(state.master);
+      if (state.transport !== lastTransport) {
+        engine.setTransport(state.transport, lastTransport === null ? 0 : undefined);
+        lastTransport = state.transport;
+      }
       for (const cat of loopCats) {
         const st = state.categories[cat.id];
         // Manual mode (no mood) loops the single track natively; a shuffling mood
@@ -108,13 +116,16 @@ function Board({ library, tracks, libs, onSwitch, onLibraryChanged }) {
 
   return (
     <div className="wrap" onPointerDown={() => { if (!armed) arm(); }}>
-      <Header library={library} libs={libs} onSwitch={onSwitch} armed={armed} onArm={arm} view={view} onSetView={setView} />
+      <Header
+        library={library} libs={libs} onSwitch={onSwitch} view={view} onSetView={setView}
+        onBrowse={() => setBrowseOpen(true)}
+      />
 
       {view === 'toolbox' ? (
         <Toolbox libId={library.id} library={library} tracksByCat={tracksByCat} onChanged={onLibraryChanged} onFlash={flash} />
       ) : (
         <>
-          <MasterHeatBound store={store} />
+          <MasterHeatBound store={store} onArm={arm} />
           <StateLinksBound store={store} onFlash={flash} />
 
           <section aria-label="The Anvil, continuous layers">
@@ -137,16 +148,46 @@ function Board({ library, tracks, libs, onSwitch, onLibraryChanged }) {
         </>
       )}
 
-      {!armed && <button className="armhint" onClick={arm}>◉ Tap to arm audio</button>}
+      {browseOpen && (
+        <TrackBrowserBound
+          store={store} loopCats={loopCats} tracksByCat={tracksByCat}
+          onClose={() => setBrowseOpen(false)} onFlash={flash}
+        />
+      )}
       <div className={`toast${toast ? ' show' : ''}`}>{toast}</div>
     </div>
   );
 }
 
 // ---- store-bound wrappers keep re-renders scoped ----
-function MasterHeatBound({ store }) {
+function MasterHeatBound({ store, onArm }) {
   const master = useStore(store, (s) => s.master);
-  return <MasterHeat value={master} onChange={(v) => store.dispatch(actions.master(v))} />;
+  const transport = useStore(store, (s) => s.transport);
+  return (
+    <MasterHeat
+      value={master} onChange={(v) => store.dispatch(actions.master(v))}
+      playing={transport}
+      onToggleTransport={() => { onArm(); store.dispatch(actions.transport(!transport)); }}
+    />
+  );
+}
+
+// Subscribes to the live per-category active track so the browser highlights what's loaded.
+function TrackBrowserBound({ store, loopCats, tracksByCat, onClose, onFlash }) {
+  const categories = useStore(store, (s) => s.categories);
+  const activeByCat = {};
+  for (const c of loopCats) activeByCat[c.id] = categories[c.id]?.track;
+  return (
+    <TrackBrowser
+      loopCats={loopCats} tracksByCat={tracksByCat} activeByCat={activeByCat}
+      onClose={onClose}
+      onSelect={(catId, file) => {
+        store.dispatch(actions.select(catId, file));
+        const cat = loopCats.find((c) => c.id === catId);
+        onFlash(`${cat?.label ?? catId} · ${nameOf(cat, file, tracksByCat)}`);
+      }}
+    />
+  );
 }
 
 function DialBound({ store, category, tracks, tracksByCat, onFlash }) {
@@ -176,7 +217,7 @@ function StateLinksBound({ store, onFlash }) {
   );
 }
 
-function Header({ library, libs, onSwitch, armed, onArm, view, onSetView }) {
+function Header({ library, libs, onSwitch, view, onSetView, onBrowse }) {
   return (
     <header>
       <div className="brand">
@@ -191,10 +232,12 @@ function Header({ library, libs, onSwitch, armed, onArm, view, onSetView }) {
       ) : (
         <span className="pill">Library · <b>{library.name}</b></span>
       )}
+      {view === 'anvil' && (
+        <button className="toggle" onClick={onBrowse}>⌕ Tracks</button>
+      )}
       <button className="toggle" onClick={() => onSetView(view === 'anvil' ? 'toolbox' : 'anvil')}>
         {view === 'anvil' ? '🛠 Toolbox' : '◂ Anvil'}
       </button>
-      {!armed && <button className="pill" onClick={onArm}>◉ Arm</button>}
       <ThemeToggle />
     </header>
   );
