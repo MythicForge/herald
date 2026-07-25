@@ -1,6 +1,7 @@
 // Herald-specific state: initial build, reducer, action creators, persistence.
 
 import { createStore } from './store.js';
+import { MAX_TRIM_DB } from '../audio/engine.js';
 
 const KEY = (libId) => `herald:state:${libId}`;
 const LINKS_KEY = (libId) => `herald:links:${libId}`;
@@ -14,7 +15,14 @@ export function buildInitial(library, tracks) {
   for (const cat of library.categories) {
     if (cat.behaviour !== 'loop') continue;
     const first = byCat[cat.id]?.[0]?.file ?? null;
-    categories[cat.id] = { track: first, vol: 0.7, playing: false, mood: null, played: [] };
+    // trim: fixed dB offset on top of the fader, for matching quiet source material
+    // against loud material. Manual only — the engine never moves it on its own.
+    // A library can ship its own starting fader/trim per category (e.g. ambience beds
+    // mastered quieter than the music folder) — the GM can still move both at runtime.
+    categories[cat.id] = {
+      track: first, vol: cat.defaultVol ?? 0.7, trim: cat.trim ?? 0,
+      playing: false, mood: null, advance: false, played: [],
+    };
   }
 
   let state = { libraryId: library.id, master: 0.72, transport: true, categories, links: seedLinks(library, byCat) };
@@ -79,9 +87,11 @@ export function reducer(state, a) {
     case 'SET_MASTER': return { ...state, master: a.vol };
     case 'SET_TRANSPORT': return { ...state, transport: a.playing };
     case 'SET_VOL':    return withCat(state, a.cat, { vol: a.vol });
+    case 'SET_TRIM':   return withCat(state, a.cat, { trim: a.db });
     case 'TOGGLE':     return withCat(state, a.cat, { playing: !state.categories[a.cat].playing });
-    case 'SELECT':     return withCat(state, a.cat, { track: a.file, playing: true, mood: null });
-    case 'SET_MOOD':   return withCat(state, a.cat, { mood: a.mood, track: a.file, playing: true, played: a.played });
+    case 'SELECT':     return withCat(state, a.cat, { track: a.file, playing: true, mood: null, advance: false });
+    case 'SET_MOOD':   return withCat(state, a.cat, { mood: a.mood, track: a.file, playing: true, advance: true, played: a.played });
+    case 'SET_ADVANCE':return withCat(state, a.cat, { advance: a.on });
     case 'TRACK_ENDED':return withCat(state, a.cat, { track: a.file, playing: true, played: a.played });
     case 'ECHO':       return state; // side-effect only, no state change
     case 'SAVE_LINK': {
@@ -90,12 +100,25 @@ export function reducer(state, a) {
       const link = { id: `link-${Date.now()}`, label: a.label || 'New scene', cool: false, snapshot };
       return { ...state, links: [...state.links, link] };
     }
+    case 'IMPORT_LINKS': {
+      // Merge imported scenes: same id replaces, new id appends. Lets a user re-import
+      // an updated file without duplicating, and move scenes between devices safely.
+      const byId = new Map(state.links.map((l) => [l.id, l]));
+      for (const l of a.links) byId.set(l.id, l);
+      return { ...state, links: [...byId.values()] };
+    }
     case 'RECALL': {
       const link = state.links.find((l) => l.id === a.id);
       if (!link) return state;
       const categories = { ...state.categories };
       for (const id in link.snapshot) {
-        if (categories[id]) categories[id] = { ...categories[id], ...link.snapshot[id] };
+        // Legacy scenes saved before per-category advance lack the field → default OFF (loop).
+        // Legacy scenes also predate per-category trim → default 0 dB.
+        if (categories[id]) categories[id] = {
+          ...categories[id], ...link.snapshot[id],
+          advance: link.snapshot[id].advance ?? false,
+          trim: link.snapshot[id].trim ?? 0,
+        };
       }
       return { ...state, categories };
     }
@@ -108,11 +131,14 @@ export const actions = {
   master: (vol) => ({ type: 'SET_MASTER', vol }),
   transport: (playing) => ({ type: 'SET_TRANSPORT', playing }),
   vol: (cat, vol) => ({ type: 'SET_VOL', cat, vol }),
+  trim: (cat, db) => ({ type: 'SET_TRIM', cat, db: Math.max(-MAX_TRIM_DB, Math.min(MAX_TRIM_DB, db)) }),
   toggle: (cat) => ({ type: 'TOGGLE', cat }),
   select: (cat, file) => ({ type: 'SELECT', cat, file }),
+  setAdvance: (cat, on) => ({ type: 'SET_ADVANCE', cat, on }),
   echo: (url, vol = 1) => ({ type: 'ECHO', url, vol }),
   saveLink: (label) => ({ type: 'SAVE_LINK', label }),
   recall: (id) => ({ type: 'RECALL', id }),
+  importLinks: (links) => ({ type: 'IMPORT_LINKS', links }),
   // Tapping a mood chip: picks a random track from that mood (or re-rolls if it's
   // already active). No-op if the mood turns out to have no tracks.
   setMood: (cat, moodId, tracksByCat, currentTrack, played) => {
@@ -120,8 +146,10 @@ export const actions = {
     if (!pick) return { type: 'NOOP' };
     return { type: 'SET_MOOD', cat, mood: moodId, file: pick.file, played: pick.played };
   },
-  // Fired by the engine's end-of-track watcher when a mood is shuffling. Manual mode
-  // (mood: null) never reaches here — the engine loops those natively.
+  // Fired by the engine's end-of-track watcher whenever a category is advancing. With an
+  // active mood the pool is that mood; a manually-picked track (mood: null) advances within
+  // its own mood tag instead. Loop mode (advance off) never reaches here — the engine loops
+  // those natively. `moodId` is the already-resolved pool the caller wants to shuffle.
   trackEnded: (cat, moodId, tracksByCat, currentTrack, played) => {
     if (!moodId) return { type: 'NOOP' };
     const pick = pickFromMood(tracksByCat, cat, moodId, played, currentTrack);

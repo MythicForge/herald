@@ -4,6 +4,7 @@
 //
 // Signal:  source → categoryGain → masterGain → destination
 //                        └→ analyser (tap, off the signal path)
+//                                        └→ masterAnalyser (tap, whole-mix metering)
 
 const AC = window.AudioContext || window.webkitAudioContext;
 
@@ -11,8 +12,16 @@ const DEFAULT_FADE = 1.2; // seconds, overridable per category via Category.fade
 
 const TRANSITION_FADE = 1.6; // seconds, master play/pause fade
 
+// A category's fader can push past unity so a quiet ambience bed can sit over loud music
+// without the GM having to pull everything else down (manual mix only — no auto-gain).
+// Range is wide on purpose: measured libraries run from ~-12 LUFS (music) to ~-38 LUFS
+// (ambience beds), so matching them needs more than a few dB.
+export const MAX_TRIM_DB = 24;
+const MAX_CAT_GAIN = 16;  // +24 dB
+
 let ctx = null;
 let master = null;
+let masterAnalyser = null;
 let armed = false;
 let masterVol = 1;             // the GM's set master level (0..1)
 let transportPlaying = true;   // master transport — false = globally faded to silence
@@ -25,9 +34,15 @@ function ensure() {
     ctx = new AC();
     master = ctx.createGain();
     master.connect(ctx.destination);
+    // Post-master tap: what the GM actually hears, including one-shot echoes.
+    masterAnalyser = ctx.createAnalyser();
+    masterAnalyser.fftSize = 2048;
+    master.connect(masterAnalyser);
   }
   return ctx;
 }
+
+export function getMasterAnalyser() { return masterAnalyser; }
 
 export function isArmed() { return armed; }
 
@@ -105,7 +120,7 @@ function getCat(id) {
   if (cats.has(id)) return cats.get(id);
   const catGain = ctx.createGain();
   const analyser = ctx.createAnalyser();
-  analyser.fftSize = 64;
+  analyser.fftSize = 1024; // enough time-domain samples for a stable per-frame level read
   catGain.connect(master);
   catGain.connect(analyser);
   const decks = [makeDeck(), makeDeck()];
@@ -124,9 +139,11 @@ export function onAdvance(id, cb) { getCat(id).advanceCb = cb; }
 
 // Reconcile one loop category to the desired state (idempotent — safe every render).
 // Track changes crossfade between two decks; same-url calls just adjust vol/play/pause.
-export function syncCategory(id, url, loop, vol, playing, fadeSec = DEFAULT_FADE) {
+export function syncCategory(id, url, loop, vol, playing, fadeSec = DEFAULT_FADE, trimDb = 0) {
   const c = getCat(id);
-  c.catGain.gain.value = clamp(vol); // level always lives on catGain — deck gains only carry the fade
+  // level always lives on catGain — deck gains only carry the fade. Trim is a fixed dB
+  // offset on top of the fader so quiet source material can be matched to loud material.
+  c.catGain.gain.value = Math.min(MAX_CAT_GAIN, Math.max(0, vol) * dbToGain(trimDb));
   c.loop = !!loop;
   c.fadeSec = fadeSec;
 
@@ -205,3 +222,5 @@ export async function fireEcho(url, vol = 1) {
 }
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
+export const dbToGain = (db) => Math.pow(10, db / 20);
+export const gainToDb = (g) => (g > 0 ? 20 * Math.log10(g) : -Infinity);

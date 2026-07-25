@@ -1,9 +1,11 @@
 // Flat instrument dial per design-edit.md: an outer 300° volume arc, an inner segmented
 // mood ring, an empty center. Volume = heat — the fill arc breathes when a board plays.
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import Spectrum from './Spectrum.jsx';
 import TrackList from './TrackList.jsx';
+import Meter, { fmtDb } from './Meter.jsx';
 import { MoodIcon } from '../icons.jsx';
+import { getAnalyser, MAX_TRIM_DB } from '../audio/engine.js';
 
 const SIZE = 280, C = SIZE / 2;      // viewBox + center
 const R_VOL = 130;                   // outer volume ring radius
@@ -23,10 +25,22 @@ const arc = (r, a0, a1) => {
   return `M ${p0.x} ${p0.y} A ${r} ${r} 0 ${large} 1 ${p1.x} ${p1.y}`;
 };
 
-export default function ForgeDial({ category, cat, tracks, onToggle, onVol, onSelect, onSetMood }) {
+export default function ForgeDial({ category, cat, tracks, onToggle, onVol, onTrim, onSelect, onSetMood, onToggleAdvance }) {
   const svgRef = useRef(null);
   const [expanded, setExpanded] = useState(false);
   const pct = Math.round(cat.vol * 100);
+  const trim = cat.trim ?? 0;
+
+  // Live dB readout is written straight to the DOM: it changes every frame and must not
+  // drag the whole dial through a re-render 60 times a second.
+  const dbRef = useRef(null);
+  const shownDb = useRef(null);
+  const getNode = useCallback(() => getAnalyser(category.id), [category.id]);
+  const onLevel = useCallback(({ rmsDb, clipping }) => {
+    const txt = clipping ? 'CLIP' : `${fmtDb(rmsDb)} dB`;
+    if (txt !== shownDb.current && dbRef.current) { shownDb.current = txt; dbRef.current.textContent = txt; }
+    dbRef.current?.classList.toggle('clip', !!clipping);
+  }, []);
   const active = tracks.find((t) => t.file === cat.track);
   const idx = tracks.findIndex((t) => t.file === cat.track);
 
@@ -140,12 +154,13 @@ export default function ForgeDial({ category, cat, tracks, onToggle, onVol, onSe
             })}
           </svg>
 
-          {/* quiet center window: spectrum in manual mode, empty in mood mode */}
-          {!hasMoods && (
-            <div className="dial-center">
-              <Spectrum catId={category.id} playing={cat.playing} />
-            </div>
-          )}
+          {/* center window: the fader position in plain numbers, plus a spectrum in
+              manual mode (mood mode keeps the ring's icons as the busy element) */}
+          <div className="dial-center">
+            <span className="dial-pct">{pct}<i>%</i></span>
+            {trim !== 0 && <span className="dial-trim">{trim > 0 ? '+' : ''}{trim} dB trim</span>}
+            {!hasMoods && <Spectrum catId={category.id} playing={cat.playing} />}
+          </div>
         </div>
 
         <div className="dmeta">
@@ -153,10 +168,41 @@ export default function ForgeDial({ category, cat, tracks, onToggle, onVol, onSe
           <p className="title">{active ? active.name : '—'}</p>
           <p className="tnum">
             {tracks.length ? `track ${(idx < 0 ? 0 : idx) + 1} / ${tracks.length}` : 'empty folder'}
-            {category.behaviour === 'loop' ? (activeMood ? ' · shuffling' : ' · loop') : ''}
+            {category.behaviour === 'loop' ? (cat.advance ? (activeMood ? ' · shuffling' : ' · advancing') : ' · loop') : ''}
           </p>
+          {/* what this layer is actually putting into the mix, next to what it was asked for */}
+          <div className="lvlrow">
+            <Meter getNode={getNode} onLevel={onLevel} width={168} height={10}
+              label={`${category.label} output level`} />
+            <span className="lvldb" ref={dbRef}>−∞ dB</span>
+          </div>
+
           <div className="badges">
-            <span className="badge on">Loop</span>
+            <div className="trim" role="group" aria-label={`${category.label} trim`}>
+              {/* shift-click steps 3 dB — the full ±24 dB range is a long walk at 1 dB */}
+              <button type="button" className="trimbtn" aria-label="Trim down 1 dB"
+                onClick={(e) => onTrim(trim - (e.shiftKey ? 3 : 1))} disabled={trim <= -MAX_TRIM_DB}>−</button>
+              <button
+                type="button" className={`trimval${trim !== 0 ? ' on' : ''}`}
+                onClick={() => onTrim(0)}
+                title="Trim — fixed dB offset on top of the fader, for matching a quiet layer to a loud one. Click to reset; shift-click the arrows for 3 dB steps."
+                aria-label={`Trim ${trim} dB, click to reset`}
+              >
+                {trim > 0 ? '+' : ''}{trim} dB
+              </button>
+              <button type="button" className="trimbtn" aria-label="Trim up 1 dB"
+                onClick={(e) => onTrim(trim + (e.shiftKey ? 3 : 1))} disabled={trim >= MAX_TRIM_DB}>+</button>
+            </div>
+            <button
+              type="button"
+              className={`badge toggle${cat.advance ? ' on' : ''}`}
+              onClick={onToggleAdvance}
+              aria-pressed={cat.advance}
+              aria-label={cat.advance ? 'Advancing to next track — click to loop this track' : 'Looping this track — click to advance to next'}
+              title={cat.advance ? 'Advancing — plays through the mood, next track on end' : 'Loop — repeats this track until changed'}
+            >
+              {cat.advance ? 'Advance' : 'Loop'}
+            </button>
           </div>
         </div>
 

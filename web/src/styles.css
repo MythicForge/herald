@@ -52,8 +52,25 @@ select.pill{appearance:none}
 .toggle:hover,.pill:hover{border-color:var(--edge-hot)}
 
 /* master */
-.master{display:flex; align-items:center; gap:14px; background:var(--panel); border:1px solid var(--edge);
+.master{display:flex; flex-direction:column; gap:11px; background:var(--panel); border:1px solid var(--edge);
   border-radius:var(--r); padding:14px 18px; margin-bottom:22px}
+.master-row{display:flex; align-items:center; gap:14px}
+/* meter row has no transport button — offset it so both bars start on the same line */
+.master .meter-row .lbl{margin-left:54px}
+.master .lbl{min-width:118px}
+.master .mval{font-family:var(--fm); font-size:11px; color:var(--dim); flex:none;
+  font-variant-numeric:tabular-nums; white-space:nowrap}
+.master .mval i{font-style:normal; color:var(--faint); text-transform:uppercase; letter-spacing:.12em;
+  font-size:9.5px; margin-right:3px}
+.master .mval b{color:var(--txt); font-weight:600}
+/* clip light: dark until the mix hits full scale, then it burns */
+.cliplight{font-family:var(--fm); font-size:9.5px; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--faint); border:1px solid var(--edge); border-radius:999px; padding:3px 9px; flex:none}
+.master.clipping .cliplight{color:#fff; background:#E5484D; border-color:#E5484D}
+
+/* meters — RMS bar + peak-hold tick, drawn on canvas */
+canvas.meter{display:block; flex:none}
+canvas.meter.wide{flex:1; min-width:120px}
 .master .transport{flex:none; width:40px; height:40px; border-radius:50%; padding:0; cursor:pointer;
   border:1px solid var(--edge); background:var(--panel2); color:var(--txt);
   display:flex; align-items:center; justify-content:center; transition:border-color .15s, color .15s}
@@ -118,7 +135,14 @@ section{background:var(--panel); border:1px solid var(--edge);
 
 /* center is a quiet instrument window — spectrum in manual mode, else empty */
 .dial-center{position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
-  display:flex; align-items:center; justify-content:center; pointer-events:none}
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  pointer-events:none}
+.dial-pct{font-family:var(--fm); font-size:26px; font-weight:600; line-height:1;
+  font-variant-numeric:tabular-nums; color:var(--txt)}
+.dial-pct i{font-style:normal; font-size:13px; color:var(--faint); margin-left:2px}
+.board.idle .dial-pct{color:var(--dim)}
+.dial-trim{font-family:var(--fm); font-size:9.5px; letter-spacing:.12em; text-transform:uppercase;
+  color:var(--accent-ink)}
 canvas.spec{width:96px; height:26px; opacity:.9}
 .board.idle canvas.spec{opacity:.3}
 
@@ -139,10 +163,31 @@ canvas.spec{width:96px; height:26px; opacity:.9}
 .dmeta .title{font-family:var(--fd); font-size:21px; font-weight:600; margin:0 0 4px; line-height:1.15;
   text-wrap:balance}
 .dmeta .tnum{font-family:var(--fm); font-size:11.5px; color:var(--dim); font-variant-numeric:tabular-nums; margin:0}
-.badges{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; justify-content:center}
+/* live output level for one layer, under its metadata */
+.lvlrow{display:flex; align-items:center; gap:9px; margin-top:10px; width:100%; justify-content:center}
+.lvldb{font-family:var(--fm); font-size:11px; color:var(--dim); font-variant-numeric:tabular-nums;
+  min-width:62px; text-align:left}
+.lvldb.clip{color:#E5484D; font-weight:700}
+
+/* trim: fixed dB offset on top of the fader */
+.trim{display:inline-flex; align-items:center; border:1px solid var(--edge); border-radius:999px;
+  overflow:hidden}
+.trimbtn{background:none; border:none; cursor:pointer; color:var(--dim); font-family:var(--fm);
+  font-size:13px; line-height:1; padding:7px 11px}
+.trimbtn:hover:not(:disabled){color:var(--accent-ink)}
+.trimbtn:disabled{opacity:.35; cursor:default}
+.trimval{background:none; border:none; border-left:1px solid var(--edge); border-right:1px solid var(--edge);
+  cursor:pointer; font-family:var(--fm); font-size:10px; letter-spacing:.1em; color:var(--dim);
+  padding:8px 8px; min-width:56px; font-variant-numeric:tabular-nums}
+.trimval.on{color:var(--accent-ink)}
+
+.badges{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; justify-content:center; align-items:center}
 .badge{font-family:var(--fm); font-size:10px; letter-spacing:.1em; text-transform:uppercase;
   padding:8px 18px; border-radius:999px; border:1px solid var(--edge); color:var(--dim)}
 .badge.on{color:var(--accent-ink); border-color:var(--edge-hot)}
+.badge.toggle{background:none; cursor:pointer; transition:color .15s, border-color .15s}
+.badge.toggle:hover{border-color:var(--edge-hot)}
+.badge.toggle:focus-visible{outline:2px solid var(--edge-hot); outline-offset:2px}
 
 /* track list */
 .tracklist{margin-top:14px; border-top:1px solid var(--edge); padding-top:10px}
@@ -226,6 +271,9 @@ canvas.spec{width:96px; height:26px; opacity:.9}
 .link.cool::before{background:var(--quench)}
 .link.save{border-style:dashed}
 .link.save::before{display:none}
+.link.io{font-family:var(--fm); font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); padding:8px 13px}
+.link.io::before{display:none}
+.link.io:disabled{opacity:.4; cursor:default; border-color:var(--edge)}
 
 /* toast + arm + splash */
 .toast{position:fixed; left:50%; bottom:26px; transform:translateX(-50%) translateY(20px);

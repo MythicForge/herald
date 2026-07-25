@@ -21,12 +21,22 @@ export default function Spectrum({ catId, playing }) {
       if (analyser) { data = new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(data); }
       ctx.clearRect(0, 0, cv.width, cv.height);
       const w = cv.width / bars;
+      // Log-spaced bands across the analyser's bins — a linear slice of a 1024-point FFT
+      // would show only the bottom octave and read as a flat wall.
+      const band = (i) => {
+        const n = data.length;
+        const lo = Math.max(1, Math.floor(Math.pow(n - 1, i / bars)));
+        const hi = Math.max(lo + 1, Math.floor(Math.pow(n - 1, (i + 1) / bars)));
+        let m = 0;
+        for (let k = lo; k < hi; k++) if (data[k] > m) m = data[k];
+        return m;
+      };
       const g = ctx.createLinearGradient(0, cv.height, 0, 0);
       g.addColorStop(0, '#C4360C'); g.addColorStop(0.6, '#F5920B'); g.addColorStop(1, '#FFCB3D');
       ctx.fillStyle = g;
       for (let i = 0; i < bars; i++) {
         let h;
-        if (playing && data) h = (data[i * 2] / 255) * cv.height;
+        if (playing && data) h = (band(i) / 255) * cv.height;
         else if (playing) h = (0.3 + seed[i] * 0.5) * cv.height;
         else h = (0.12 + seed[i] * 0.1) * cv.height;
         ctx.fillRect(i * w + 1, cv.height - h, w - 2, Math.max(1, h));

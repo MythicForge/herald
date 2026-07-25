@@ -89,9 +89,9 @@ function Board({ library, tracks, libs, onSwitch, onLibraryChanged }) {
       }
       for (const cat of loopCats) {
         const st = state.categories[cat.id];
-        // Manual mode (no mood) loops the single track natively; a shuffling mood
-        // advances through the engine's crossfade watcher instead (Herald mood wheel).
-        engine.syncCategory(cat.id, trackUrl(library.id, cat, st.track), !st.mood, st.vol, st.playing, cat.fadeSec);
+        // Loop mode (advance off) loops the single track natively; an advancing category
+        // crossfades to the next track through the engine's end-of-track watcher instead.
+        engine.syncCategory(cat.id, trackUrl(library.id, cat, st.track), !st.advance, st.vol, st.playing, cat.fadeSec, st.trim ?? 0);
       }
       if (action?.type === 'ECHO') engine.fireEcho(action.url, action.vol);
     };
@@ -99,7 +99,10 @@ function Board({ library, tracks, libs, onSwitch, onLibraryChanged }) {
       for (const cat of loopCats) {
         engine.onAdvance(cat.id, () => {
           const st = store.getState().categories[cat.id];
-          store.dispatch(actions.trackEnded(cat.id, st.mood, tracksByCat, st.track, st.played));
+          if (!st.advance) return; // loop mode: nothing to advance to
+          // Active mood defines the pool; a manual pick advances within its own mood tag.
+          const trackMood = (tracksByCat[cat.id] || []).find((t) => t.file === st.track)?.mood || 'general';
+          store.dispatch(actions.trackEnded(cat.id, st.mood || trackMood, tracksByCat, st.track, st.played));
         });
       }
     }
@@ -197,7 +200,13 @@ function DialBound({ store, category, tracks, tracksByCat, onFlash }) {
       category={category} cat={cat} tracks={tracks}
       onToggle={() => { store.dispatch(actions.toggle(category.id)); onFlash(`${category.label} · ${cat.playing ? 'paused' : 'playing'}`); }}
       onVol={(v) => store.dispatch(actions.vol(category.id, v))}
+      onTrim={(db) => store.dispatch(actions.trim(category.id, db))}
       onSelect={(file) => store.dispatch(actions.select(category.id, file))}
+      onToggleAdvance={() => {
+        const on = !cat.advance;
+        store.dispatch(actions.setAdvance(category.id, on));
+        onFlash(`${category.label} · ${on ? 'advancing' : 'loop'}`);
+      }}
       onSetMood={(moodId) => {
         store.dispatch(actions.setMood(category.id, moodId, tracksByCat, cat.track, cat.played));
         onFlash(`${category.label} · ${(category.moods || []).find((m) => m.id === moodId)?.label ?? moodId}`);
@@ -208,13 +217,52 @@ function DialBound({ store, category, tracks, tracksByCat, onFlash }) {
 
 function StateLinksBound({ store, onFlash }) {
   const links = useStore(store, (s) => s.links);
+  const libraryId = useStore(store, (s) => s.libraryId);
+
+  const onExport = () => {
+    const blob = new Blob([JSON.stringify({ herald: 'scenes', v: 1, libraryId, links }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `herald-scenes-${libraryId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onFlash(`Exported · ${links.length} scene${links.length === 1 ? '' : 's'}`);
+  };
+
+  const onImport = (file) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const imported = parseScenes(reader.result);
+      if (!imported) { onFlash('Import failed · not a Herald scenes file'); return; }
+      store.dispatch(actions.importLinks(imported));
+      onFlash(`Imported · ${imported.length} scene${imported.length === 1 ? '' : 's'}`);
+    };
+    reader.onerror = () => onFlash('Import failed · could not read file');
+    reader.readAsText(file);
+  };
+
   return (
     <StateLinks
       links={links}
       onRecall={(id) => { store.dispatch(actions.recall(id)); onFlash(`Recalled · ${links.find((l) => l.id === id)?.label}`); }}
       onSave={() => { const label = prompt('Name this scene', 'New scene'); if (label) { store.dispatch(actions.saveLink(label)); onFlash(`Saved · ${label}`); } }}
+      onExport={onExport}
+      onImport={onImport}
     />
   );
+}
+
+// Accept either the wrapped export ({ herald, links }) or a bare array. Keep only
+// well-formed scenes so a malformed file can't corrupt the links list.
+function parseScenes(text) {
+  try {
+    const data = JSON.parse(text);
+    const raw = Array.isArray(data) ? data : data?.links;
+    if (!Array.isArray(raw)) return null;
+    const clean = raw.filter((l) => l && typeof l.id === 'string' && typeof l.label === 'string' && l.snapshot && typeof l.snapshot === 'object');
+    return clean.length ? clean : null;
+  } catch { return null; }
 }
 
 function Header({ library, libs, onSwitch, view, onSetView, onBrowse }) {
